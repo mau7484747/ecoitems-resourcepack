@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
             "textures": {"layer0": f"minecraft:item/pet_arrow_{direction}"}
         }
         (models_dir / f"pet_arrow_{direction}.json").write_text(
-            json.dumps(model, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(model, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8"
         )
 
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 and entry.get("model", {}).get("model", "").endswith(("_arrow_left", "_arrow_right"))
             )
         ]
-    paper_path.write_text(json.dumps(paper, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    paper_path.write_text(json.dumps(paper, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     # Add a separate item definition for GLASS_PANE. Its fallback remains the
     # vanilla glass-pane item model; only CMD 2002 and 2003 select our flat arrows.
@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 "model": {"type": "minecraft:model", "model": model_id}
             })
     glass_entries.sort(key=lambda entry: float(entry["threshold"]))
-    glass_path.write_text(json.dumps(glass, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    glass_path.write_text(json.dumps(glass, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     # Drop obsolete paper-arrow resources so there is only one supported implementation.
     for obsolete in (
