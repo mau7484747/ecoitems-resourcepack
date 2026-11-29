@@ -149,8 +149,16 @@ with tempfile.TemporaryDirectory() as tmp:
     sources[:] = [
         source for source in sources
         if not (
-            source.get("type") == "minecraft:directory"
-            and source.get("source") == ARROW_DIR
+            (source.get("type") == "minecraft:directory" and source.get("source") == ARROW_DIR)
+            or (
+                source.get("type") == "minecraft:single"
+                and source.get("resource") in (
+                    "minecraft:item/mausmp_pet_arrow_left",
+                    "minecraft:item/mausmp_pet_arrow_right",
+                    "minecraft:item/pet_arrow_left",
+                    "minecraft:item/pet_arrow_right",
+                )
+            )
         )
     ]
     sources.append({
