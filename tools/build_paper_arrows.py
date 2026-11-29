@@ -6,7 +6,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = ROOT / "MAU_Spezialpapier_CMD_1001_1.21.11.zip"
-NAMESPACE = "mausmp"
+PREFIX = "mausmp_pet_arrow"
 
 
 def make_arrow(direction: str, dest: Path):
@@ -45,33 +45,33 @@ with tempfile.TemporaryDirectory() as tmp:
             raise RuntimeError(f"Original ZIP failed CRC at {bad}")
         zin.extractall(work)
 
-    mc_assets = work / "assets" / "minecraft"
-    atlas_path = mc_assets / "atlases" / "items.json"
-    atlas_path.parent.mkdir(parents=True, exist_ok=True)
-
-    # The arrows get their own namespaced item models. This avoids replacing
-    # minecraft:glass_pane's global item definition, which may be supplied by
-    # another resource pack in the proxy's pack stack.
-    ns_assets = work / "assets" / NAMESPACE
-    items_dir = ns_assets / "items"
-    models_dir = ns_assets / "models" / "item"
-    textures_dir = ns_assets / "textures" / "item"
-    for folder in (items_dir, models_dir, textures_dir):
+    assets = work / "assets" / "minecraft"
+    items_dir = assets / "items"
+    models_dir = assets / "models" / "item"
+    textures_dir = assets / "textures" / "item"
+    atlas_path = assets / "atlases" / "items.json"
+    for folder in (items_dir, models_dir, textures_dir, atlas_path.parent):
         folder.mkdir(parents=True, exist_ok=True)
 
-    # Remove the old global Glass Pane override and old minecraft-namespace
-    # arrow resources so the pack no longer changes ordinary glass panes.
-    (mc_assets / "items" / "glass_pane.json").unlink(missing_ok=True)
-    for old in (
-        mc_assets / "models" / "item" / "pet_arrow_left.json",
-        mc_assets / "models" / "item" / "pet_arrow_right.json",
-        mc_assets / "textures" / "item" / "pet_arrow_left.png",
-        mc_assets / "textures" / "item" / "pet_arrow_right.png",
-    ):
-        old.unlink(missing_ok=True)
+    # Remove earlier versions of the arrow resources, including the version
+    # that overrode the base glass_pane item model.
+    (items_dir / "glass_pane.json").unlink(missing_ok=True)
+    for direction in ("left", "right"):
+        old_id = f"pet_arrow_{direction}"
+        (items_dir / f"{old_id}.json").unlink(missing_ok=True)
+        (models_dir / f"{old_id}.json").unlink(missing_ok=True)
+        (textures_dir / f"{old_id}.png").unlink(missing_ok=True)
 
-    # Eistab stays on PAPER CMD 1001. Do not add any arrow mapping to paper.
-    paper_path = mc_assets / "items" / "paper.json"
+    # Also remove the intermediate custom namespace arrow files.
+    old_ns = work / "assets" / "mausmp"
+    for direction in ("left", "right"):
+        (old_ns / "items" / f"pet_arrow_{direction}.json").unlink(missing_ok=True)
+        (old_ns / "models" / "item" / f"pet_arrow_{direction}.json").unlink(missing_ok=True)
+        (old_ns / "textures" / "item" / f"pet_arrow_{direction}.png").unlink(missing_ok=True)
+
+    # The Eistab remains PAPER + CMD 1001. Arrow rendering now uses item_model
+    # directly, so no custom_model_data range dispatch is needed for Glass Pane.
+    paper_path = items_dir / "paper.json"
     paper = json.loads(paper_path.read_text(encoding="utf-8"))
     paper_model = paper.get("model", {})
     if paper_model.get("type") == "minecraft:range_dispatch":
@@ -84,26 +84,27 @@ with tempfile.TemporaryDirectory() as tmp:
         ]
     paper_path.write_text(json.dumps(paper, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    for direction, cmd in (("left", 2002), ("right", 2003)):
-        make_arrow(direction, textures_dir / f"pet_arrow_{direction}.png")
+    for direction in ("left", "right"):
+        name = f"{PREFIX}_{direction}"
+        make_arrow(direction, textures_dir / f"{name}.png")
 
         item_definition = {
             "model": {
                 "type": "minecraft:model",
-                "model": f"{NAMESPACE}:item/pet_arrow_{direction}"
+                "model": f"minecraft:item/{name}"
             }
         }
-        (items_dir / f"pet_arrow_{direction}.json").write_text(
+        (items_dir / f"{name}.json").write_text(
             json.dumps(item_definition, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8"
         )
 
-        model = {
+        raw_model = {
             "parent": "minecraft:item/generated",
-            "textures": {"layer0": f"{NAMESPACE}:item/pet_arrow_{direction}"}
+            "textures": {"layer0": f"minecraft:item/{name}"}
         }
-        (models_dir / f"pet_arrow_{direction}.json").write_text(
-            json.dumps(model, ensure_ascii=False, indent=2) + "\n",
+        (models_dir / f"{name}.json").write_text(
+            json.dumps(raw_model, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8"
         )
 
@@ -113,18 +114,13 @@ with tempfile.TemporaryDirectory() as tmp:
         source for source in sources
         if not (
             source.get("type") == "minecraft:single"
-            and source.get("resource") in (
-                "minecraft:item/pet_arrow_left",
-                "minecraft:item/pet_arrow_right",
-                f"{NAMESPACE}:item/pet_arrow_left",
-                f"{NAMESPACE}:item/pet_arrow_right",
-            )
+            and source.get("resource", "").endswith((":item/mausmp_pet_arrow_left", ":item/mausmp_pet_arrow_right", ":item/pet_arrow_left", ":item/pet_arrow_right"))
         )
     ]
     for direction in ("left", "right"):
         sources.append({
             "type": "minecraft:single",
-            "resource": f"{NAMESPACE}:item/pet_arrow_{direction}"
+            "resource": f"minecraft:item/{PREFIX}_{direction}"
         })
     atlas_path.write_text(json.dumps(atlas, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -139,13 +135,11 @@ with tempfile.TemporaryDirectory() as tmp:
         if bad:
             raise RuntimeError(f"Updated ZIP failed CRC at {bad}")
         assert "assets/minecraft/items/glass_pane.json" not in check.namelist()
-        assert "assets/mausmp/items/pet_arrow_left.json" in check.namelist()
-        assert "assets/mausmp/items/pet_arrow_right.json" in check.namelist()
-        assert "assets/mausmp/models/item/pet_arrow_left.json" in check.namelist()
-        assert "assets/mausmp/models/item/pet_arrow_right.json" in check.namelist()
-        assert "assets/mausmp/textures/item/pet_arrow_left.png" in check.namelist()
-        assert "assets/mausmp/textures/item/pet_arrow_right.png" in check.namelist()
-
+        for direction in ("left", "right"):
+            name = f"{PREFIX}_{direction}"
+            assert f"assets/minecraft/items/{name}.json" in check.namelist()
+            assert f"assets/minecraft/models/item/{name}.json" in check.namelist()
+            assert f"assets/minecraft/textures/item/{name}.png" in check.namelist()
         final_paper = json.loads(check.read("assets/minecraft/items/paper.json"))
         assert any(
             float(entry.get("threshold", -1)) == 1001
@@ -155,4 +149,4 @@ with tempfile.TemporaryDirectory() as tmp:
 
     updated_zip.replace(PACK)
 
-print(f"Updated {PACK.name}: namespaced item models {NAMESPACE}:pet_arrow_left/right. PAPER CMD 1001 remains the Eistab.")
+print(f"Updated {PACK.name}: Glass Pane item_model minecraft:{PREFIX}_left/right; PAPER CMD 1001 remains the Eistab.")
