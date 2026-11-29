@@ -71,9 +71,24 @@ with tempfile.TemporaryDirectory() as tmp:
         raise RuntimeError("paper.json does not use the expected 1.21.11 custom_model_data range_dispatch.")
 
     entries = dispatch.setdefault("entries", [])
-    new_entries = {
+    # The old 1002/1003 values are deliberately freed; only the Eistab stays at 1001.
+    # Remove those entries only when they point to our previous arrow models.
+    old_arrow_models = {
         1002: "minecraft:item/paper_arrow_left",
         1003: "minecraft:item/paper_arrow_right",
+    }
+    for threshold, old_model in old_arrow_models.items():
+        entries[:] = [
+            entry for entry in entries
+            if not (
+                float(entry.get("threshold", -1)) == float(threshold)
+                and entry.get("model", {}).get("model") == old_model
+            )
+        ]
+
+    new_entries = {
+        2002: "minecraft:item/paper_arrow_left",
+        2003: "minecraft:item/paper_arrow_right",
     }
     for threshold, model_id in new_entries.items():
         existing = [e for e in entries if float(e.get("threshold", -1)) == float(threshold)]
@@ -112,9 +127,15 @@ with tempfile.TemporaryDirectory() as tmp:
                 float(e["threshold"]) == threshold and e["model"]["model"] == model_id
                 for e in final_paper["model"]["entries"]
             )
+        for threshold in (1002, 1003):
+            assert not any(
+                float(e["threshold"]) == threshold
+                and e.get("model", {}).get("model", "").startswith("minecraft:item/paper_arrow_")
+                for e in final_paper["model"]["entries"]
+            )
         assert "assets/minecraft/textures/item/paper_arrow_left.png" in check.namelist()
         assert "assets/minecraft/textures/item/paper_arrow_right.png" in check.namelist()
 
     temp_zip.replace(PACK)
 
-print(f"Updated {PACK.name} with paper CMD 1002 (left) and 1003 (right).")
+print(f"Updated {PACK.name} with paper CMD 2002 (left) and 2003 (right); CMD 1001 remains the Eistab.")
