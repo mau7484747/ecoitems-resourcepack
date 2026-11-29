@@ -1,0 +1,37 @@
+name: Inspect MAU resource pack
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-mau-pack.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect current pack
+        run: |
+          python - <<'PY'
+          import zipfile, json
+          p = "MAU_Spezialpapier_CMD_1001_1.21.11.zip"
+          with zipfile.ZipFile(p) as z:
+              names = z.namelist()
+              print("=== ALL FILES ===")
+              for n in names:
+                  print(n)
+              print("=== PAPER JSON FILES ===")
+              for n in names:
+                  if n.endswith(".json") and ("/paper" in n or n.endswith("paper.json")):
+                      print("\n---", n, "---")
+                      try:
+                          print(z.read(n).decode("utf-8"))
+                      except Exception as e:
+                          print("ERROR", e)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mau-resource-pack-original
+          path: MAU_Spezialpapier_CMD_1001_1.21.11.zip
+          if-no-files-found: error
