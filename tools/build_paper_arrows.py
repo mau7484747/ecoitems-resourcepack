@@ -51,61 +51,108 @@ with tempfile.TemporaryDirectory() as tmp:
     for folder in (items_dir, models_dir, textures_dir, atlas_path.parent):
         folder.mkdir(parents=True, exist_ok=True)
 
-    make_arrow("left", textures_dir / "paper_arrow_left.png")
-    make_arrow("right", textures_dir / "paper_arrow_right.png")
+    # Textures and models have their own names; they are attached to GLASS_PANE,
+    # never to PAPER, so they cannot inherit the Eistab mapping (CMD 1001).
+    make_arrow("left", textures_dir / "pet_arrow_left.png")
+    make_arrow("right", textures_dir / "pet_arrow_right.png")
 
     for direction in ("left", "right"):
         model = {
             "parent": "minecraft:item/generated",
-            "textures": {"layer0": f"minecraft:item/paper_arrow_{direction}"}
+            "textures": {"layer0": f"minecraft:item/pet_arrow_{direction}"}
         }
-        (models_dir / f"paper_arrow_{direction}.json").write_text(
-            json.dumps(model, ensure_ascii=False, indent=2) + "\n",
+        (models_dir / f"pet_arrow_{direction}.json").write_text(
+            json.dumps(model, ensure_ascii=False, indent=2) + "\\n",
             encoding="utf-8"
         )
 
+    # Remove the old arrow dispatch from PAPER, leaving the Eistab CMD 1001 intact.
     paper_path = items_dir / "paper.json"
     paper = json.loads(paper_path.read_text(encoding="utf-8"))
-    dispatch = paper.get("model", {})
-    if dispatch.get("type") != "minecraft:range_dispatch" or dispatch.get("property") != "minecraft:custom_model_data":
-        raise RuntimeError("paper.json does not use the expected 1.21.11 custom_model_data range_dispatch.")
-
-    entries = dispatch.setdefault("entries", [])
-    # The old 1002/1003 values are deliberately freed; only the Eistab stays at 1001.
-    # Remove those entries only when they point to our previous arrow models.
-    old_arrow_models = {
-        1002: "minecraft:item/paper_arrow_left",
-        1003: "minecraft:item/paper_arrow_right",
-    }
-    for threshold, old_model in old_arrow_models.items():
-        entries[:] = [
-            entry for entry in entries
+    paper_dispatch = paper.get("model", {})
+    if paper_dispatch.get("type") == "minecraft:range_dispatch" and paper_dispatch.get("property") == "minecraft:custom_model_data":
+        paper_entries = paper_dispatch.setdefault("entries", [])
+        paper_entries[:] = [
+            entry for entry in paper_entries
             if not (
-                float(entry.get("threshold", -1)) == float(threshold)
-                and entry.get("model", {}).get("model") == old_model
+                int(float(entry.get("threshold", -1))) in (1002, 1003, 2002, 2003)
+                and entry.get("model", {}).get("type") == "minecraft:model"
+                and entry.get("model", {}).get("model", "").endswith(("_arrow_left", "_arrow_right"))
             )
         ]
+    paper_path.write_text(json.dumps(paper, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
 
+    # Add a separate item definition for GLASS_PANE. Its fallback remains the
+    # vanilla glass-pane item model; only CMD 2002 and 2003 select our flat arrows.
+    glass_path = items_dir / "glass_pane.json"
+    if glass_path.exists():
+        glass = json.loads(glass_path.read_text(encoding="utf-8"))
+        glass_dispatch = glass.get("model", {})
+        if glass_dispatch.get("type") != "minecraft:range_dispatch" or glass_dispatch.get("property") != "minecraft:custom_model_data":
+            glass = {
+                "model": {
+                    "type": "minecraft:range_dispatch",
+                    "property": "minecraft:custom_model_data",
+                    "entries": [],
+                    "fallback": glass.get("model", {
+                        "type": "minecraft:model",
+                        "model": "minecraft:item/glass_pane"
+                    })
+                }
+            }
+            glass_dispatch = glass["model"]
+    else:
+        glass = {
+            "model": {
+                "type": "minecraft:range_dispatch",
+                "property": "minecraft:custom_model_data",
+                "entries": [],
+                "fallback": {
+                    "type": "minecraft:model",
+                    "model": "minecraft:item/glass_pane"
+                }
+            }
+        }
+        glass_dispatch = glass["model"]
+
+    glass_entries = glass_dispatch.setdefault("entries", [])
     new_entries = {
-        2002: "minecraft:item/paper_arrow_left",
-        2003: "minecraft:item/paper_arrow_right",
+        2002: "minecraft:item/pet_arrow_left",
+        2003: "minecraft:item/pet_arrow_right",
     }
     for threshold, model_id in new_entries.items():
-        existing = [e for e in entries if float(e.get("threshold", -1)) == float(threshold)]
-        if existing and any(e.get("model", {}).get("model") != model_id for e in existing):
-            raise RuntimeError(f"CMD {threshold} already exists with a different model; refusing to overwrite it.")
+        existing = [entry for entry in glass_entries if float(entry.get("threshold", -1)) == float(threshold)]
+        if existing and any(entry.get("model", {}).get("model") != model_id for entry in existing):
+            raise RuntimeError(f"Glass pane CMD {threshold} already exists with a different model; refusing to overwrite it.")
         if not existing:
-            entries.append({
+            glass_entries.append({
                 "threshold": threshold,
                 "model": {"type": "minecraft:model", "model": model_id}
             })
-    entries.sort(key=lambda e: float(e["threshold"]))
-    paper_path.write_text(json.dumps(paper, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    glass_entries.sort(key=lambda entry: float(entry["threshold"]))
+    glass_path.write_text(json.dumps(glass, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+
+    # Drop obsolete paper-arrow resources so there is only one supported implementation.
+    for obsolete in (
+        models_dir / "paper_arrow_left.json",
+        models_dir / "paper_arrow_right.json",
+        textures_dir / "paper_arrow_left.png",
+        textures_dir / "paper_arrow_right.png",
+    ):
+        obsolete.unlink(missing_ok=True)
 
     atlas = json.loads(atlas_path.read_text(encoding="utf-8")) if atlas_path.exists() else {"sources": []}
     sources = atlas.setdefault("sources", [])
+    sources[:] = [
+        source for source in sources
+        if source.get("type") != "minecraft:single"
+        or source.get("resource") not in (
+            "minecraft:item/paper_arrow_left",
+            "minecraft:item/paper_arrow_right",
+        )
+    ]
     for direction in ("left", "right"):
-        resource = f"minecraft:item/paper_arrow_{direction}"
+        resource = f"minecraft:item/pet_arrow_{direction}"
         if not any(s.get("type") == "minecraft:single" and s.get("resource") == resource for s in sources):
             sources.append({"type": "minecraft:single", "resource": resource})
     atlas_path.write_text(json.dumps(atlas, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -122,20 +169,25 @@ with tempfile.TemporaryDirectory() as tmp:
             temp_zip.unlink(missing_ok=True)
             raise RuntimeError(f"Updated ZIP failed CRC at {bad}")
         final_paper = json.loads(check.read("assets/minecraft/items/paper.json"))
+        assert any(float(e["threshold"]) == 1001 and e["model"]["model"] == "minecraft:item/netherite_sword_mau_eisstab"
+                   for e in final_paper["model"]["entries"])
+        assert not any(
+            float(e["threshold"]) in (1002, 1003, 2002, 2003)
+            and "arrow" in e.get("model", {}).get("model", "")
+            for e in final_paper["model"]["entries"]
+        )
+        final_glass = json.loads(check.read("assets/minecraft/items/glass_pane.json"))
         for threshold, model_id in new_entries.items():
             assert any(
                 float(e["threshold"]) == threshold and e["model"]["model"] == model_id
-                for e in final_paper["model"]["entries"]
+                for e in final_glass["model"]["entries"]
             )
-        for threshold in (1002, 1003):
-            assert not any(
-                float(e["threshold"]) == threshold
-                and e.get("model", {}).get("model", "").startswith("minecraft:item/paper_arrow_")
-                for e in final_paper["model"]["entries"]
-            )
-        assert "assets/minecraft/textures/item/paper_arrow_left.png" in check.namelist()
-        assert "assets/minecraft/textures/item/paper_arrow_right.png" in check.namelist()
+        assert final_glass["model"]["fallback"]["model"] == "minecraft:item/glass_pane"
+        assert "assets/minecraft/textures/item/pet_arrow_left.png" in check.namelist()
+        assert "assets/minecraft/textures/item/pet_arrow_right.png" in check.namelist()
+        assert "assets/minecraft/models/item/pet_arrow_left.json" in check.namelist()
+        assert "assets/minecraft/models/item/pet_arrow_right.json" in check.namelist()
 
     temp_zip.replace(PACK)
 
-print(f"Updated {PACK.name} with paper CMD 2002 (left) and 2003 (right); CMD 1001 remains the Eistab.")
+print(f"Updated {PACK.name}: GLASS_PANE CMD 2002 (left), CMD 2003 (right); PAPER CMD 1001 remains the Eistab.")
